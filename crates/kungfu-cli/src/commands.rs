@@ -582,21 +582,22 @@ pub fn doctor(json: bool, fix: bool) -> Result<()> {
                 if let Ok(s) = &service {
                     if let Ok(es) = s.embeddings_status() {
                         if es.index_present {
-                            if es.indexed_vectors < es.indexed_symbols {
+                            if es.lagging {
                                 checks.push((
                                     "embeddings",
                                     CheckStatus::Warning,
                                     format!("vectors lag the index — {}", es.hint),
                                 ));
                             } else {
-                                checks.push((
-                                    "embeddings",
-                                    CheckStatus::Ok,
-                                    format!(
-                                        "{} vectors in sync with {} symbols",
-                                        es.indexed_vectors, es.indexed_symbols
-                                    ),
-                                ));
+                                let mut msg = format!(
+                                    "vectors in sync: {}/{} embeddable symbols have vectors",
+                                    es.embedded_symbols, es.embeddable_symbols
+                                );
+                                if let Some(note) = es.stale_note() {
+                                    msg.push_str("; ");
+                                    msg.push_str(&note);
+                                }
+                                checks.push(("embeddings", CheckStatus::Ok, msg));
                             }
                         }
                     }
@@ -911,9 +912,18 @@ pub fn embeddings(action: EmbeddingsCommands, json: bool) -> Result<()> {
                 println!("inference feature:   {}", status.inference_compiled);
                 println!("weights installed:   {}", status.weights_installed);
                 println!(
-                    "vectors built:       {} / {} symbols (+{} file vectors)",
-                    status.indexed_vectors, status.indexed_symbols, status.indexed_file_vectors
+                    "vectors built:       {} / {} embeddable symbols of {} (+{} file vectors)",
+                    status.embedded_symbols,
+                    status.embeddable_symbols,
+                    status.indexed_symbols,
+                    status.indexed_file_vectors
                 );
+                if status.stale_vectors > 0 {
+                    println!(
+                        "stale vectors:       {} (ignored until pruned)",
+                        status.stale_vectors
+                    );
+                }
                 println!("weights dir:         {}", status.models_dir);
                 println!();
                 println!("→ {}", status.hint);

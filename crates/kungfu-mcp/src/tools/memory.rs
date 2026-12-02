@@ -20,7 +20,7 @@ pub(crate) fn memory_add(mcp: &KungfuMcp, params: MemoryAddParam) -> Result<Stri
             params.pin.unwrap_or(false),
         )
         .map_err(|e| e.to_string())?;
-    serde_json::to_string_pretty(&entry).map_err(|e| e.to_string())
+    serde_json::to_string(&entry).map_err(|e| e.to_string())
 }
 
 pub(crate) fn memory_search(mcp: &KungfuMcp, params: MemorySearchParam) -> Result<String, String> {
@@ -43,7 +43,7 @@ pub(crate) fn memory_search(mcp: &KungfuMcp, params: MemorySearchParam) -> Resul
     let results = service
         .memory_search(query, &filter, parse_budget(params.budget.as_deref()))
         .map_err(|e| e.to_string())?;
-    let out = serde_json::to_string_pretty(&search_output(&results, query.trim().is_empty()))
+    let out = serde_json::to_string(&search_output(&results, query.trim().is_empty()))
         .map_err(|e| e.to_string())?;
     mcp.record_served("memory_search", &out);
     Ok(out)
@@ -112,7 +112,7 @@ fn excerpt(s: &str, max_chars: usize) -> String {
 pub(crate) fn memory_get(mcp: &KungfuMcp, params: MemoryIdParam) -> Result<String, String> {
     let service = mcp.service()?;
     let entry = service.memory_show(&params.id).map_err(|e| e.to_string())?;
-    let out = serde_json::to_string_pretty(&entry).map_err(|e| e.to_string())?;
+    let out = serde_json::to_string(&entry).map_err(|e| e.to_string())?;
     mcp.record_served("memory_get", &out);
     Ok(out)
 }
@@ -139,7 +139,7 @@ pub(crate) fn memory_update(mcp: &KungfuMcp, params: MemoryUpdateParam) -> Resul
             status,
         )
         .map_err(|e| e.to_string())?;
-    serde_json::to_string_pretty(&entry).map_err(|e| e.to_string())
+    serde_json::to_string(&entry).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

@@ -64,6 +64,19 @@ stores) and passes all six new-surface cases; a full baseline v5 refresh awaits 
 embedding stores. Self-targeting cases drift as this codebase evolves — A/B comparisons
 always re-run the BEFORE side at HEAD.
 
+## Candidate cases from transcripts
+
+`scripts/transcript-cases.py [project_root] [--transcripts DIR]` reads local Claude Code
+transcripts (`~/.claude/projects/<slug>`) and pairs each `ask_context` query with the project
+files edited before the next `ask_context`. Output: `research/cases-local/case-5NN..9NN.json`
+(gitignored, `"source": "transcript"`, category `file-discovery`) — candidate cases, unreviewed:
+review before promoting to `research/cases`. Run them with
+`CASES_DIR=research/cases-local scripts/eval.sh`. Reruns regenerate the same files; failed
+edits and paths escaping the root are skipped and counted. Yield depends on how many
+transcripts Claude Code still retains on disk: only MCP `ask_context` calls in retained
+sessions are visible (CLI calls such as `scripts/eval.sh` are not sessions). Test the parser
+with `scripts/transcript-cases.py --self-test`.
+
 ## What's measured elsewhere
 
 - MCP tool list and descriptions: see the [README](README.md#tools-38).

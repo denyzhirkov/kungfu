@@ -10,5 +10,5 @@ pub(crate) fn annotate_file(mcp: &KungfuMcp, params: AnnotateFileParam) -> Resul
             params.terms.unwrap_or_default(),
         )
         .map_err(|e| e.to_string())?;
-    serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+    serde_json::to_string(&result).map_err(|e| e.to_string())
 }

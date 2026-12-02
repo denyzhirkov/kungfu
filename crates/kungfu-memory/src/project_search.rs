@@ -19,6 +19,8 @@ pub struct MemoryConflict {
 /// - A group with ≥2 entries is a conflict candidate.
 /// - Drop entries that are linked by `supersedes` (the older one is intentional history).
 /// - Require entries to differ in `content` — same content = redundant copy, not conflict.
+/// - Entries that cite each other's id (whole token, in title or content) are acknowledged
+///   history; if acknowledgement links the whole group into one component, it is not reported.
 pub fn detect_conflicts(entries: &[ProjectMemoryEntry]) -> Vec<MemoryConflict> {
     let active: Vec<&ProjectMemoryEntry> = entries
         .iter()
@@ -62,6 +64,10 @@ pub fn detect_conflicts(entries: &[ProjectMemoryEntry]) -> Vec<MemoryConflict> {
             continue;
         }
 
+        if is_single_component(&unique) {
+            continue;
+        }
+
         // Dedup cluster across signals: same id-set already reported.
         let mut id_key: Vec<String> = unique.iter().map(|e| e.id.clone()).collect();
         id_key.sort();
@@ -80,6 +86,44 @@ pub fn detect_conflicts(entries: &[ProjectMemoryEntry]) -> Vec<MemoryConflict> {
     // Stable ordering by signal.
     out.sort_by(|a, b| a.on.cmp(&b.on));
     out
+}
+
+/// True when `text` contains `id` delimited by non-identifier characters (so `mem_0014` does
+/// not match inside `mem_00145`).
+fn mentions_id(text: &str, id: &str) -> bool {
+    let is_ident = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices(id).any(|(i, _)| {
+        let before = text[..i].chars().next_back();
+        let after = text[i + id.len()..].chars().next();
+        !before.is_some_and(is_ident) && !after.is_some_and(is_ident)
+    })
+}
+
+fn acknowledges(a: &ProjectMemoryEntry, b: &ProjectMemoryEntry) -> bool {
+    let cites = |from: &ProjectMemoryEntry, to: &ProjectMemoryEntry| {
+        mentions_id(&from.content, &to.id)
+            || from
+                .title
+                .as_deref()
+                .is_some_and(|t| mentions_id(t, &to.id))
+    };
+    cites(a, b) || cites(b, a)
+}
+
+/// True when acknowledged pairs connect every entry of the group into one component.
+fn is_single_component(group: &[&ProjectMemoryEntry]) -> bool {
+    let mut seen = vec![false; group.len()];
+    let mut stack = vec![0usize];
+    seen[0] = true;
+    while let Some(i) = stack.pop() {
+        for j in 0..group.len() {
+            if !seen[j] && acknowledges(group[i], group[j]) {
+                seen[j] = true;
+                stack.push(j);
+            }
+        }
+    }
+    seen.iter().all(|&v| v)
 }
 
 /// Filters for project memory search.
@@ -521,5 +565,69 @@ mod tests {
         ));
         assert!(paths_overlap("/abs/foo.rs", "abs/foo.rs"));
         assert!(!paths_overlap("src/foo.rs", "src/bar.rs"));
+    }
+
+    fn sym_entry(id: &str, content: &str) -> ProjectMemoryEntry {
+        let mut e = make_entry(id, ProjectMemoryKind::Decision, content, &[], false);
+        e.title = Some(format!("title of {id}"));
+        e.related_symbols = vec!["index_incremental".to_string()];
+        e
+    }
+
+    #[test]
+    fn acknowledged_pair_is_not_a_conflict() {
+        let entries = vec![
+            sym_entry("mem_0014", "use fingerprints"),
+            sym_entry("mem_0015", "refines mem_0014: also check size"),
+        ];
+        assert!(detect_conflicts(&entries).is_empty());
+    }
+
+    #[test]
+    fn unacknowledged_pair_is_a_conflict() {
+        let entries = vec![
+            sym_entry("mem_0014", "use fingerprints"),
+            sym_entry("mem_0015", "use mtime"),
+        ];
+        assert_eq!(detect_conflicts(&entries).len(), 1);
+    }
+
+    #[test]
+    fn partially_linked_triple_is_still_reported() {
+        let entries = vec![
+            sym_entry("mem_0014", "use fingerprints"),
+            sym_entry("mem_0015", "see mem_0014, extends it"),
+            sym_entry("mem_0016", "use mtime"),
+        ];
+        let c = detect_conflicts(&entries);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].entries.len(), 3);
+    }
+
+    #[test]
+    fn id_prefix_does_not_acknowledge() {
+        let entries = vec![
+            sym_entry("mem_0014", "use fingerprints"),
+            sym_entry("mem_0015", "unrelated to mem_00145 entirely"),
+        ];
+        assert_eq!(detect_conflicts(&entries).len(), 1);
+    }
+
+    #[test]
+    fn title_mention_acknowledges() {
+        let mut b = sym_entry("mem_0015", "use mtime");
+        b.title = Some("Reverses mem_0014.".to_string());
+        let entries = vec![sym_entry("mem_0014", "use fingerprints"), b];
+        assert!(detect_conflicts(&entries).is_empty());
+    }
+
+    #[test]
+    fn chain_of_citations_is_one_component() {
+        let entries = vec![
+            sym_entry("mem_0014", "use fingerprints"),
+            sym_entry("mem_0015", "extends mem_0014"),
+            sym_entry("mem_0016", "follow-up to mem_0015"),
+        ];
+        assert!(detect_conflicts(&entries).is_empty());
     }
 }

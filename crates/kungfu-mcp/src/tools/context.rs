@@ -35,7 +35,7 @@ pub(crate) fn ask_context(mcp: &KungfuMcp, params: AskContextParam) -> Result<St
             }
         }
 
-        serde_json::to_string_pretty(&packet).map_err(|e| e.to_string())
+        serde_json::to_string(&packet).map_err(|e| e.to_string())
     })
 }
 
@@ -54,7 +54,7 @@ pub(crate) fn explore_symbol(mcp: &KungfuMcp, params: SymbolBudgetParam) -> Resu
             let result = service
                 .explore_symbol(&name, budget)
                 .map_err(|e| e.to_string())?;
-            serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+            serde_json::to_string(&result).map_err(|e| e.to_string())
         },
     )
 }
@@ -73,7 +73,7 @@ pub(crate) fn edit_context(mcp: &KungfuMcp, params: EditContextParam) -> Result<
         let result = service
             .edit_context(&name, scope.as_deref())
             .map_err(|e| e.to_string())?;
-        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+        serde_json::to_string(&result).map_err(|e| e.to_string())
     })
 }
 
@@ -83,7 +83,7 @@ pub(crate) fn debug_trace(mcp: &KungfuMcp, params: DebugTraceParam) -> Result<St
     let result = service
         .debug_trace(&params.trace, budget)
         .map_err(|e| e.to_string())?;
-    let out = serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?;
+    let out = serde_json::to_string(&result).map_err(|e| e.to_string())?;
     mcp.record_served("debug_trace", &out);
     Ok(out)
 }

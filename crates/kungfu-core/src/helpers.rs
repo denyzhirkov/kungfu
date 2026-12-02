@@ -88,12 +88,17 @@ pub(crate) use kungfu_types::test_paths::is_test_path;
 
 /// Weight of a vector hit for `EmbeddingStore::top_k_weighted`, applied
 /// before the store's cut: the config factor for a config symbol or a config
-/// file's vector, 1.0 for everything else (and for unknown ids).
+/// file's vector, 1.0 for everything else (and for unknown ids). A symbol that
+/// is no longer embeddable (a stale vector an older build left behind) weighs
+/// 0.0 so it cannot take a fetch slot; consumers still drop it if it lands.
 pub(crate) fn config_vector_weight(
     ranking: kungfu_search::ConfigRanking,
     symbol: Option<&Symbol>,
     file_path: Option<&str>,
 ) -> f32 {
+    if symbol.is_some_and(|s| !crate::embeddings::is_embeddable_symbol(s)) {
+        return 0.0;
+    }
     let (is_config, path) = match (symbol, file_path) {
         (Some(s), _) => (s.kind.is_config(), s.path.as_str()),
         (None, Some(path)) => (

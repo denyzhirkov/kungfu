@@ -6,7 +6,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-CASES_DIR="$PROJECT_ROOT/research/cases"
+CASES_DIR="${CASES_DIR:-$PROJECT_ROOT/research/cases}"
 OUTPUT_FILE="$PROJECT_ROOT/research/last-eval.json"
 KUNGFU="${KUNGFU_BIN:-$PROJECT_ROOT/target/release/kungfu}"
 

@@ -17,7 +17,7 @@ pub(crate) fn reindex(mcp: &KungfuMcp, params: ReindexParam) -> Result<String, S
     // Vectors follow the index, in the background — semantic_search on the
     // edited symbols catches up within moments without blocking this call.
     crate::cache::spawn_embeddings_sync(mcp.project_root.clone());
-    serde_json::to_string_pretty(&serde_json::json!({
+    serde_json::to_string(&serde_json::json!({
         "status": "reindexed",
         "paths": params.paths,
         "new_files": stats.new_files,
@@ -36,7 +36,7 @@ pub(crate) fn project_status(mcp: &KungfuMcp) -> Result<String, String> {
     // Cache-only: never a network call inside a tool handler.
     let update = kungfu_update::status_from_cache(&service.config().update);
     let embeddings = service.embeddings_status().map_err(|e| e.to_string())?;
-    let out = serde_json::to_string_pretty(&serde_json::json!({
+    let out = serde_json::to_string(&serde_json::json!({
         "project_name": info.project_name,
         "root": info.root,
         "indexed_files": info.indexed_files,
@@ -60,6 +60,10 @@ pub(crate) fn project_status(mcp: &KungfuMcp) -> Result<String, String> {
             "vectors": embeddings.indexed_vectors,
             "file_vectors": embeddings.indexed_file_vectors,
             "symbols": embeddings.indexed_symbols,
+            "embeddable_symbols": embeddings.embeddable_symbols,
+            "embedded_symbols": embeddings.embedded_symbols,
+            "stale_vectors": embeddings.stale_vectors,
+            "lagging": embeddings.lagging,
             "job_running": crate::cache::EMBED_JOB_RUNNING.load(std::sync::atomic::Ordering::SeqCst),
             "hint": embeddings.hint,
         },
@@ -101,7 +105,7 @@ pub(crate) fn repo_outline(mcp: &KungfuMcp, params: RepoOutlineParam) -> Result<
             "glossary": info.glossary,
         });
     }
-    let out = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?;
+    let out = serde_json::to_string(&value).map_err(|e| e.to_string())?;
     mcp.record_served("repo_outline", &out);
     Ok(out)
 }
@@ -115,7 +119,7 @@ pub(crate) fn file_outline(mcp: &KungfuMcp, params: FileOutlineParam) -> Result<
     let result = service
         .file_outline_at(&params.path, budget)
         .map_err(|e| e.to_string())?;
-    let out = serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?;
+    let out = serde_json::to_string(&result).map_err(|e| e.to_string())?;
     mcp.record_served("file_outline", &out);
     Ok(out)
 }

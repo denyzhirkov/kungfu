@@ -14,7 +14,7 @@ pub(crate) fn history(mcp: &KungfuMcp, params: HistoryParam) -> Result<String, S
     let result = service
         .history(path.as_deref(), symbol.as_deref(), budget)
         .map_err(|e| e.to_string())?;
-    let out = serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?;
+    let out = serde_json::to_string(&result).map_err(|e| e.to_string())?;
     mcp.record_served("history", &out);
     Ok(out)
 }

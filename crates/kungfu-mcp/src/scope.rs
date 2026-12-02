@@ -16,7 +16,7 @@ pub(crate) fn apply_scope(json_str: &str, scope: Option<&str>) -> String {
                     .unwrap_or(true)
             })
             .collect();
-        return serde_json::to_string_pretty(&filtered).unwrap_or_else(|_| json_str.to_string());
+        return serde_json::to_string(&filtered).unwrap_or_else(|_| json_str.to_string());
     }
 
     // Try parsing as object with "items" / "results" array
@@ -28,7 +28,7 @@ pub(crate) fn apply_scope(json_str: &str, scope: Option<&str>) -> String {
                     .map(|p| p.starts_with(scope))
                     .unwrap_or(true)
             });
-            return serde_json::to_string_pretty(&obj).unwrap_or_else(|_| json_str.to_string());
+            return serde_json::to_string(&obj).unwrap_or_else(|_| json_str.to_string());
         }
         if let Some(results) = obj.get_mut("results").and_then(|v| v.as_array_mut()) {
             results.retain(|item| {
@@ -37,7 +37,7 @@ pub(crate) fn apply_scope(json_str: &str, scope: Option<&str>) -> String {
                     .map(|p| p.starts_with(scope))
                     .unwrap_or(true)
             });
-            return serde_json::to_string_pretty(&obj).unwrap_or_else(|_| json_str.to_string());
+            return serde_json::to_string(&obj).unwrap_or_else(|_| json_str.to_string());
         }
         // Also check "key_symbols" and "related_files" in explore_file result
         if let Some(syms) = obj
@@ -67,7 +67,7 @@ pub(crate) fn apply_scope(json_str: &str, scope: Option<&str>) -> String {
                     .unwrap_or(true)
             });
         }
-        return serde_json::to_string_pretty(&obj).unwrap_or_else(|_| json_str.to_string());
+        return serde_json::to_string(&obj).unwrap_or_else(|_| json_str.to_string());
     }
 
     json_str.to_string()

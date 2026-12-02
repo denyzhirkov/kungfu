@@ -9,7 +9,7 @@ pub(crate) fn hotspots(mcp: &KungfuMcp, params: HotspotsParam) -> Result<String,
     let entries = service
         .hotspots(top, churn, files)
         .map_err(|e| e.to_string())?;
-    let out = serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?;
+    let out = serde_json::to_string(&entries).map_err(|e| e.to_string())?;
     mcp.record_served("hotspots", &out);
     Ok(out)
 }
@@ -33,7 +33,7 @@ pub(crate) fn affected(mcp: &KungfuMcp, params: AffectedParam) -> Result<String,
             }
             service.affected(&name, depth).map_err(|e| e.to_string())?
         };
-        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+        serde_json::to_string(&result).map_err(|e| e.to_string())
     })
 }
 
@@ -45,7 +45,7 @@ pub(crate) fn verify_change(
     let depth = params.depth.unwrap_or(3);
     let service = mcp.service()?;
     let result = service.verify_change(depth).map_err(|e| e.to_string())?;
-    let out = serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?;
+    let out = serde_json::to_string(&result).map_err(|e| e.to_string())?;
     mcp.record_served("verify_change", &out);
     Ok(out)
 }
@@ -55,6 +55,6 @@ pub(crate) fn coupling(mcp: &KungfuMcp, params: CouplingParam) -> Result<String,
     mcp.cached("coupling", &top.to_string(), "", || {
         let service = mcp.service()?;
         let entries = service.coupling(top).map_err(|e| e.to_string())?;
-        serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())
+        serde_json::to_string(&entries).map_err(|e| e.to_string())
     })
 }

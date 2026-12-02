@@ -854,13 +854,16 @@ impl KungfuService {
 
             packet.project_memory = all
                 .into_iter()
-                .map(|(score, e)| kungfu_types::context::ProjectMemoryItem {
-                    id: e.id,
-                    kind: e.kind.to_string(),
-                    title: e.title,
-                    content: e.content,
-                    pinned: e.pinned,
-                    relevance: score,
+                .map(|(score, e)| {
+                    let content = memory_excerpt(&e.content, &e.id, e.pinned, budget);
+                    kungfu_types::context::ProjectMemoryItem {
+                        id: e.id,
+                        kind: e.kind.to_string(),
+                        title: e.title,
+                        content,
+                        pinned: e.pinned,
+                        relevance: score,
+                    }
                 })
                 .collect();
 
@@ -1172,6 +1175,10 @@ fn blend_vector_hits(
         let Some(sym) = symbols_by_id.get(id.as_str()) else {
             continue;
         };
+        // Stale vector of a symbol no longer embedded (older store, not yet synced).
+        if !crate::embeddings::is_embeddable_symbol(sym) {
+            continue;
+        }
         // The config factor comes before the trust cap and the dedup comparison,
         // which both read this score.
         let mut vector_score = (w.vector_score + t * (w.vector_strong_score - w.vector_score))
@@ -1222,6 +1229,40 @@ fn meta_path_overlap(a: &str, b: &str) -> bool {
     }
     let base = |p: &str| p.rsplit('/').next().unwrap_or(p).to_string();
     base(a) == base(b)
+}
+
+/// Body excerpt for memory in small packets. Acts on the resolved budget (Auto is already
+/// concrete by step 9): Tiny/Small cut an unpinned body at a char boundary and mark the
+/// truncation; pinned entries and other budgets return the body whole. The last whitespace
+/// is used as the cut only when it keeps at least half of the limit.
+fn memory_excerpt(content: &str, id: &str, pinned: bool, budget: Budget) -> String {
+    let limit = match budget {
+        Budget::Tiny => 240,
+        Budget::Small => 480,
+        _ => return content.to_string(),
+    };
+    let total = content.chars().count();
+    if pinned || total <= limit {
+        return content.to_string();
+    }
+    let cut = content
+        .char_indices()
+        .nth(limit)
+        .map_or(content.len(), |(i, _)| i);
+    let hard = &content[..cut];
+    let soft = hard
+        .rfind(char::is_whitespace)
+        .map(|i| hard[..i].trim_end())
+        .filter(|h| h.chars().count() >= limit / 2);
+    let head = match soft {
+        Some(h) => h,
+        None if hard.trim_end().is_empty() => hard,
+        None => hard.trim_end(),
+    };
+    let shown = head.chars().count();
+    format!(
+        "{head}… truncated, showing {shown} of {total} chars — memory_get {id} for the full entry"
+    )
 }
 
 /// Max entries taken from one symbol group when clustering conflicts, so a popular
@@ -1616,6 +1657,21 @@ mod tests {
     }
 
     #[test]
+    fn stale_impl_vectors_are_not_blended() {
+        let mut bare_impl = sym("s:impl", "UsageStats");
+        bare_impl.kind = SymbolKind::Impl;
+        let symbols = vec![bare_impl, sym("s:1", "detect_intent")];
+        let raw = vec![
+            ("s:impl".to_string(), 0.99f32), // left by a store built before the filter
+            ("s:1".to_string(), 0.8f32),
+        ];
+        let mut scored = Vec::new();
+        let (contributed, added) = blend(&raw, &symbols, &mut scored);
+        assert_eq!((contributed, added), (1, 1));
+        assert_eq!(scored[0].symbol.id, "s:1");
+    }
+
+    #[test]
     fn keyword_lines_mark_matched_lines_and_keep_code_verbatim() {
         let lines: Vec<String> = vec![
             "fn handle(budget: Budget) {".into(),
@@ -1640,5 +1696,81 @@ mod tests {
             out.contains("(truncated)"),
             "expected truncation marker, got:\n{out}"
         );
+    }
+
+    #[test]
+    fn excerpt_full_budgets_unchanged() {
+        let body = "word ".repeat(300);
+        assert_eq!(memory_excerpt(&body, "m", false, Budget::Medium), body);
+        assert_eq!(memory_excerpt(&body, "m", false, Budget::Full), body);
+    }
+
+    #[test]
+    fn excerpt_ascii_cuts_at_whitespace() {
+        let body = "abcdefghi ".repeat(100);
+        let out = memory_excerpt(&body, "mem_1", false, Budget::Tiny);
+        assert!(out.contains("… truncated, showing "));
+        assert!(out.contains(&format!(
+            "of {} chars — memory_get mem_1",
+            body.chars().count()
+        )));
+        let head = out.split('…').next().unwrap();
+        assert!(head.chars().count() <= 240);
+        assert!(head.ends_with("abcdefghi"));
+    }
+
+    #[test]
+    fn excerpt_multibyte_straddling_limit() {
+        let body = "привет мир ".repeat(100);
+        let out = memory_excerpt(&body, "m", false, Budget::Small);
+        let head = out.split('…').next().unwrap();
+        assert!(head.chars().count() <= 480);
+        assert!(body.starts_with(head));
+        // No whitespace at all: hard cut mid-word must still be char-safe.
+        let solid = "ж".repeat(1000);
+        let out = memory_excerpt(&solid, "m", false, Budget::Tiny);
+        assert!(out.starts_with(&"ж".repeat(240)));
+        assert!(out.contains("showing 240 of 1000 chars"));
+    }
+
+    #[test]
+    fn excerpt_short_and_exact_limit_verbatim() {
+        assert_eq!(memory_excerpt("short", "m", false, Budget::Tiny), "short");
+        let exact = "x".repeat(240);
+        assert_eq!(memory_excerpt(&exact, "m", false, Budget::Tiny), exact);
+        let over = "x".repeat(241);
+        assert!(memory_excerpt(&over, "m", false, Budget::Tiny).contains("truncated"));
+    }
+
+    #[test]
+    fn excerpt_prefers_last_whitespace_over_mid_word() {
+        // 235 chars of filler words, then a long word straddling the 240 limit.
+        let body = format!("{}straddlingword tail", "abcd ".repeat(47));
+        let out = memory_excerpt(&body, "m", false, Budget::Tiny);
+        let head = out.split('…').next().unwrap();
+        assert!(!head.contains("strad"));
+        assert!(head.ends_with("abcd"));
+    }
+
+    #[test]
+    fn excerpt_short_leading_word_hard_cuts() {
+        let body = format!("See {}", "x".repeat(1000));
+        let out = memory_excerpt(&body, "m", false, Budget::Tiny);
+        assert!(out.contains("showing 240 of 1004 chars"));
+    }
+
+    #[test]
+    fn excerpt_leading_whitespace_is_never_empty() {
+        let body = format!("   {}", "y".repeat(1000));
+        let out = memory_excerpt(&body, "m", false, Budget::Tiny);
+        assert!(!out.starts_with('…'));
+        assert!(!out.contains("showing 0 "));
+    }
+
+    #[test]
+    fn excerpt_pinned_keeps_full_body() {
+        let body = "word ".repeat(300);
+        assert_eq!(memory_excerpt(&body, "m", true, Budget::Tiny), body);
+        assert_eq!(memory_excerpt(&body, "m", true, Budget::Small), body);
     }
 }

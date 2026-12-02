@@ -41,7 +41,7 @@ fn graph_response(
     name: &str,
     items: Vec<serde_json::Value>,
 ) -> Result<String, String> {
-    serde_json::to_string_pretty(&serde_json::json!({
+    serde_json::to_string(&serde_json::json!({
         "status": "ok",
         "name": name,
         "results": items,
@@ -117,7 +117,7 @@ fn call_graph_diagnostic(
             "results": [],
         }),
     };
-    serde_json::to_string_pretty(&body).map_err(|e| e.to_string())
+    serde_json::to_string(&body).map_err(|e| e.to_string())
 }
 
 pub(crate) fn callees(mcp: &KungfuMcp, params: SymbolBudgetParam) -> Result<String, String> {

@@ -49,3 +49,6 @@ scripts/
 prompts/
 kungfu_autoresearch_prompt.md
 kungfu_memory_extension.md
+
+# Local transcript-derived candidate cases
+/research/cases-local/

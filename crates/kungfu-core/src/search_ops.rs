@@ -294,17 +294,26 @@ impl KungfuService {
                             .keys()
                             .filter(|id| id.starts_with("s:"))
                             .count();
-                        let total = all.len();
+                        let offsets = &store.manifest().offsets;
+                        let cov = crate::embeddings::SymbolCoverage::compute(
+                            &all,
+                            |id| offsets.contains_key(id),
+                            embedded,
+                        );
                         let mut out = serde_json::json!({
                             "query": query,
                             "mode": "vector",
-                            "coverage": { "embedded": embedded, "indexed_symbols": total },
+                            "coverage": {
+                                "embedded": embedded,
+                                "embedded_symbols": cov.embedded,
+                                "embeddable_symbols": cov.embeddable,
+                                "stale_vectors": cov.stale_vectors,
+                                "indexed_symbols": all.len(),
+                            },
                             "results": items,
                         });
-                        if embedded < total {
-                            out["note"] = serde_json::json!(format!(
-                                "vectors cover {embedded}/{total} symbols — a sync may be catching up; unembedded symbols are reachable via find_symbol/find_files"
-                            ));
+                        if let Some(note) = vector_coverage_note(&cov) {
+                            out["note"] = serde_json::json!(note);
                         }
                         if let Some(note) = ranking.note(budget, config_acts) {
                             out["config_ranking"] = serde_json::json!(note);
@@ -413,6 +422,20 @@ impl KungfuService {
     }
 }
 
+/// semantic_search's coverage note: a real gap and stale rows each say so.
+fn vector_coverage_note(cov: &crate::embeddings::SymbolCoverage) -> Option<String> {
+    let lag = cov.lagging().then(|| {
+        format!(
+            "vectors cover {}/{} embeddable symbols — a sync may be catching up; unembedded symbols are reachable via find_symbol/find_files",
+            cov.embedded, cov.embeddable
+        )
+    });
+    match (lag, cov.stale_note()) {
+        (Some(lag), Some(stale)) => Some(format!("{lag}; {stale}")),
+        (lag, stale) => lag.or(stale),
+    }
+}
+
 /// The vector fetch for semantic_search: over-fetched so the test demotion
 /// cannot empty the page, with config vectors weighted before the store's cut
 /// so they cannot take slots from code.
@@ -450,6 +473,9 @@ fn score_vector_hits(
         .filter_map(|(id, cos)| {
             let mut score = *cos as f64;
             if let Some(s) = by_id.get(id.as_str()) {
+                if !crate::embeddings::is_embeddable_symbol(s) {
+                    return None;
+                }
                 // Tests often describe the implementation in their names, so
                 // cosine loves them. Milder demotion than the keyword path — a
                 // strong semantic hit on a test can still surface.
@@ -636,6 +662,73 @@ mod tests {
         scored.sort_by(|a, b| b.1.total_cmp(&a.1));
         assert_eq!(scored[0].0["path"], "src/auth.rs");
         std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// An older store still holds a bare impl vector that outranks real code; it
+    /// must neither take a fetch slot nor be served before a sync prunes it.
+    #[test]
+    fn stale_impl_vectors_are_not_served() {
+        let tmp =
+            std::env::temp_dir().join(format!("kungfu_core_stale_impl_{}", std::process::id()));
+        std::fs::remove_dir_all(&tmp).ok();
+        std::fs::create_dir_all(&tmp).unwrap();
+        let symbols = [
+            sym("s:impl", SymbolKind::Impl, "src/usage.rs"),
+            sym("s:detect", SymbolKind::Function, "src/intent.rs"),
+        ];
+        let mut m = kungfu_embed::EmbeddingManifest::new("test-model", 2);
+        for (s, cos) in symbols.iter().zip([0.99f32, 0.8]) {
+            let v = [cos, (1.0 - cos * cos).sqrt()];
+            kungfu_embed::append_vector(&tmp, &mut m, &s.id, &s.id, &v).unwrap();
+        }
+        m.save(&tmp).unwrap();
+        let store = kungfu_embed::EmbeddingStore::load(&tmp).unwrap().unwrap();
+        let by_id: HashMap<&str, &Symbol> = symbols.iter().map(|s| (s.id.as_str(), s)).collect();
+        let no_files = HashMap::new();
+
+        let hits = weighted_vector_hits(
+            &store,
+            &[1.0, 0.0],
+            1,
+            ConfigRanking::Raw,
+            &by_id,
+            &no_files,
+        );
+        assert_eq!(hits[0].0, "s:detect", "the impl cannot take the first slot");
+        let all_hits = store.top_k(&[1.0, 0.0], 2);
+        let (scored, _) = score_vector_hits(
+            &all_hits,
+            &by_id,
+            &no_files,
+            &HashSet::new(),
+            ConfigRanking::Raw,
+        );
+        let paths: Vec<&str> = scored
+            .iter()
+            .map(|(v, _)| v["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(paths, ["src/intent.rs"]);
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn coverage_note_flags_lag_and_stale_rows_separately() {
+        use crate::embeddings::SymbolCoverage;
+        let cov = |embedded, embeddable, stale_vectors| SymbolCoverage {
+            embedded,
+            embeddable,
+            stale_vectors,
+        };
+        assert_eq!(vector_coverage_note(&cov(3, 3, 0)), None);
+        // Older store: complete, leftover impl rows.
+        let note = vector_coverage_note(&cov(3, 3, 1)).unwrap();
+        assert!(note.starts_with("1 stale vectors"), "{note}");
+        // Stale rows must not hide the gap.
+        let note = vector_coverage_note(&cov(1, 3, 3)).unwrap();
+        assert!(
+            note.starts_with("vectors cover 1/3 embeddable symbols") && note.contains("3 stale"),
+            "{note}"
+        );
     }
 
     #[test]

@@ -667,4 +667,47 @@ mod tests {
             .contains("in scope 'nowhere/'"));
         std::fs::remove_dir_all(&tmp).ok();
     }
+
+    /// Tool responses are read by models: indentation is pure token cost.
+    #[test]
+    fn tool_responses_are_compact_json() {
+        let tmp = temp_project("compact");
+        let mcp = KungfuMcp::new(tmp.clone());
+        let query = |scope: Option<&str>| QueryParam {
+            query: "widget".into(),
+            budget: None,
+            scope: scope.map(Into::into),
+        };
+        let responses = [
+            tools::project::project_status(&mcp),
+            tools::search::find_symbol(&mcp, query(None)),
+            tools::search::find_symbol(&mcp, query(Some("src/"))),
+            tools::context::ask_context(
+                &mcp,
+                AskContextParam {
+                    query: "widget total".into(),
+                    budget: None,
+                    scope: None,
+                    include: None,
+                },
+            ),
+            tools::memory::memory_search(
+                &mcp,
+                MemorySearchParam {
+                    query: Some("widget".into()),
+                    kind: None,
+                    tag: None,
+                    pinned: None,
+                    status: None,
+                    budget: None,
+                },
+            ),
+        ];
+        for r in responses {
+            let s = r.unwrap();
+            serde_json::from_str::<serde_json::Value>(&s).unwrap();
+            assert!(!s.contains("\n  "), "pretty-printed response: {s}");
+        }
+        std::fs::remove_dir_all(&tmp).ok();
+    }
 }
