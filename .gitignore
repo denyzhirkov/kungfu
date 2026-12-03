@@ -3,17 +3,8 @@
 /dist
 /tmp
 
-# Kungfu project state — derived/local parts only; annotations.json and
-# memory/*.md are durable team knowledge and stay tracked
-.kungfu/index/
-.kungfu/cache/
-.kungfu/logs/
-.kungfu/state/
-.kungfu/config.toml
-.kungfu/project.json
-.kungfu/stats.json
-.kungfu/memory/manifest.json
-.kungfu/*.bak
+# Kungfu project state — local only (index, cache, project memory)
+.kungfu/
 
 # Editor
 *.swp
